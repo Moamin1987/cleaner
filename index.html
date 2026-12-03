@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>منقّي البيانات</title>
+<style>
+body{font-family:sans-serif;margin:0;background:#f3f6f6;color:#12302e}
+header{background:#0f6b66;color:#fff;padding:14px 16px;font-size:20px;font-weight:bold}
+main{padding:12px;max-width:720px;margin:auto}
+textarea{width:100%;box-sizing:border-box;min-height:160px;font-size:14px;padding:8px;border:1px solid #9bb;border-radius:8px;direction:ltr;text-align:left}
+button,label.btn{display:inline-block;border:0;background:#0f6b66;color:#fff;font-size:16px;padding:10px 14px;margin:4px 2px;border-radius:8px}
+button.sec,label.btn{background:#3b8a85}
+.row{margin:6px 0}
+.opt{display:block;padding:4px 0;font-size:15px}
+#sum{background:#fff;border-radius:8px;padding:8px 12px;margin:8px 0;line-height:1.8}
+#sum div{display:flex;justify-content:space-between;border-bottom:1px solid #e3eceb}
+#warn{color:#b00020;font-weight:bold}
+input[type=file]{display:none}
+</style>
+</head>
+<body>
+<header>منقّي البيانات</header>
+<main>
+<div class="row">
+<label class="btn">اختيار ملف<input id="f" type="file"></label>
+<button id="go">تنقية</button>
+</div>
+<textarea id="inp" placeholder="الصق النص هنا"></textarea>
+<div class="row">
+<label class="opt"><input type="checkbox" id="oe" checked> النصوص الطويلة العشوائية</label>
+<label class="opt"><input type="checkbox" id="oi"> أرقام قومية</label>
+<label class="opt"><input type="checkbox" id="op"> أرقام هواتف</label>
+<label class="opt"><input type="checkbox" id="om"> بريد إلكتروني</label>
+</div>
+<textarea id="words" style="min-height:60px" placeholder="كلمات إضافية للحذف، كلمة في كل سطر"></textarea>
+<div id="sum" style="display:none"></div>
+<div id="warn"></div>
+<textarea id="out" readonly style="display:none"></textarea>
+<div class="row" id="acts" style="display:none">
+<button id="copy">نسخ</button>
+<button id="share">مشاركة</button>
+<button id="save" class="sec">حفظ ملف</button>
+</div>
+</main>
+<script>
+(function(){
+var MASK="[محذوف]";
+var C={TOKEN:"توكنات ورموز دخول",PASS:"كلمات مرور وأسرار",COOKIE:"كوكيز وجلسات",KEYS:"مفاتيح",OTHER:"بيانات اعتماد أخرى",RANDOM:"نصوص عشوائية طويلة",ID:"أرقام قومية",PHONE:"أرقام هواتف",MAIL:"بريد إلكتروني",WORDS:"كلمات مخصصة"};
+var CONTAINS=["token","password","passwd","passphrase","secret","apikey","accesskey","authorization","cookie","session","csrf","xsrf","otp","credential","privatekey","signature","bearer","passcode","storepass","keypass","jwt","licensekey","توكن","رمز","كلمةالمرور","كلمةالسر","باسورد","الباسورد","سري"];
+var EXACT=["pin","auth","key","sid","sig","pwd","pass","authkey"];
+function norm(k){return k.replace(/[^\p{L}\p{N}]/gu,"").toLowerCase();}
+function keyCat(k){var n=norm(k);if(!n)return null;var hit=EXACT.indexOf(n)>=0;
+ if(!hit)for(var i=0;i<CONTAINS.length;i++)if(n.indexOf(CONTAINS[i])>=0){hit=true;break;}
+ if(!hit)return null;
+ if(/cookie|session|csrf|xsrf/.test(n)||n==="sid")return C.COOKIE;
+ if(/password|passwd|pass|secret|كلمة|باسورد|سري|pin|otp/.test(n)||n==="pwd")return C.PASS;
+ if(/apikey|accesskey|privatekey|licensekey/.test(n)||n==="key")return C.KEYS;
+ if(/token|jwt|bearer|authorization|توكن|رمز/.test(n)||n==="auth"||n==="authkey")return C.TOKEN;
+ return C.OTHER;}
+function ent(s){var f={},n=0,e=0;for(var i=0;i<s.length;i++){var c=s.charCodeAt(i);if(c<128){f[c]=(f[c]||0)+1;n++;}}
+ for(var k in f){var p=f[k]/n;e-=p*Math.log(p)/Math.LN2;}return e;}
+function add(r,c){r[c]=(r[c]||0)+1;}
+function esc(s){return s.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");}
+function sub(t,re,fn){return t.replace(re,fn);}
+function once(t,o,r){
+ o.words.forEach(function(w){w=w.trim();if(w.length<2)return;t=t.replace(new RegExp(esc(w),"giu"),function(){add(r,C.WORDS);return MASK;});});
+ t=t.replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g,function(){add(r,C.KEYS);return MASK;});
+ t=t.replace(/"([^"\\\n]{1,60})"(\s*:\s*)("(?:[^"\\]|\\.)*"|[^\s,}\]\[{"]+)/g,function(m,k,s,v){
+  var c=keyCat(k);if(!c||v.indexOf(MASK)>=0||v==='""'||v==="null"||v==="true"||v==="false")return m;add(r,c);return '"'+k+'"'+s+'"'+MASK+'"';});
+ t=t.replace(/^([ \t]*(?:[-*][ \t]+)?)([\p{L}][\p{L}\p{N}_.\- ]{1,40}?)([ \t]*[:=：][ \t]*)(\S[^\n\r]*)$/gmu,function(m,a,k,s,v){
+  var c=keyCat(k);if(!c||v.indexOf(MASK)>=0)return m;add(r,c);return a+k+s+MASK;});
+ t=t.replace(/(?<![\w.\-])([A-Za-z_][\w.\-]{1,40})(=["']?)([^&\s;,"'<>]+)/g,function(m,k,s,v){
+  var c=keyCat(k);if(!c||v.indexOf(MASK)>=0)return m;add(r,c);return k+s+MASK;});
+ t=t.replace(/\b(Bearer|Basic)(\s+)[A-Za-z0-9._~+\/=\-]{8,}/gi,function(m,a,s){add(r,C.TOKEN);return a+s+MASK;});
+ t=t.replace(/eyJ[A-Za-z0-9_\-]{5,}\.[A-Za-z0-9_\-]{5,}\.[A-Za-z0-9_\-]*/g,function(){add(r,C.TOKEN);return MASK;});
+ t=t.replace(/\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|xox[abprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_\-]{35}|AKIA[0-9A-Z]{16}|sk-[A-Za-z0-9_\-]{20,}|glpat-[A-Za-z0-9_\-]{20,})/g,function(){add(r,C.KEYS);return MASK;});
+ if(o.emails)t=t.replace(/[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}/g,function(){add(r,C.MAIL);return MASK;});
+ if(o.ids)t=t.replace(/(?<![0-9٠-٩])[23][0-9]{13}(?![0-9])/g,function(){add(r,C.ID);return MASK;});
+ if(o.phones)t=t.replace(/(?<![0-9])(?:\+?20|0)?1[0125][0-9]{8}(?![0-9])/g,function(){add(r,C.PHONE);return MASK;});
+ if(o.entropy)t=t.replace(/(?<![A-Za-z0-9_\-+\/=.])[A-Za-z0-9_\-+\/=.]{32,}(?![A-Za-z0-9_\-+\/=.])/g,function(s){
+  if(/[0-9]/.test(s)&&/[A-Za-z]/.test(s)&&s[0]!=="/"&&!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s)&&ent(s)>=3.3){add(r,C.RANDOM);return MASK;}return s;});
+ return t;}
+function total(r){var n=0;for(var k in r)n+=r[k];return n;}
+function clean(t,o){var res={},resid=0;
+ for(var i=0;i<3;i++){var p={};var nx=once(t,o,p);for(var k in p)res[k]=(res[k]||0)+p[k];t=nx;
+  var tp=total(p);if(tp===0){resid=0;break;}resid=tp;if(i===2){var c={};once(t,o,c);resid=total(c);}}
+ return{text:t,counts:res,residual:resid};}
+var $=function(i){return document.getElementById(i);};
+var fname="بيانات";
+function run(){
+ var o={emails:$("om").checked,ids:$("oi").checked,phones:$("op").checked,entropy:$("oe").checked,words:$("words").value.split("\n")};
+ var r=clean($("inp").value,o);
+ $("out").value=r.text;$("out").style.display="block";$("acts").style.display="block";
+ var s=$("sum"),h="",n=0;for(var k in r.counts){h+="<div><span>"+k+"</span><b>"+r.counts[k]+"</b></div>";n+=r.counts[k];}
+ s.innerHTML=n?h:"<div><span>لم يتم العثور على شيء</span><b>0</b></div>";s.style.display="block";
+ $("warn").textContent=r.residual?"تنبيه: بقي شيء محتمل، راجع النص قبل الإرسال":"";
+}
+$("go").onclick=run;
+$("f").onchange=function(e){var f=e.target.files[0];if(!f)return;fname=f.name.replace(/\.[^.]*$/,"");
+ var rd=new FileReader();rd.onload=function(){var t=rd.result;if(t.indexOf("\u0000")>=0||t.slice(0,2)==="PK"){alert("نوع الملف غير مدعوم. الملفات النصية فقط");return;}$("inp").value=t;run();};rd.readAsText(f,"utf-8");};
+$("copy").onclick=function(){var o=$("out");o.select();try{navigator.clipboard.writeText(o.value).then(function(){alert("تم النسخ");},function(){document.execCommand("copy");alert("تم النسخ");});}catch(x){document.execCommand("copy");alert("تم النسخ");}};
+$("share").onclick=function(){var t=$("out").value;
+ try{var file=new File([t],fname+"-منقى.txt",{type:"text/plain"});
+  if(navigator.canShare&&navigator.canShare({files:[file]})){navigator.share({files:[file]});return;}}catch(x){}
+ if(navigator.share)navigator.share({text:t});else alert("المشاركة غير متاحة، استخدم النسخ");};
+$("save").onclick=function(){var b=new Blob([$("out").value],{type:"text/plain;charset=utf-8"});var a=document.createElement("a");a.href=URL.createObjectURL(b);a.download=fname+"-منقى.txt";document.body.appendChild(a);a.click();a.remove();};
+})();
+</script>
+</body>
+</html>
